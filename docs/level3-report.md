@@ -1,14 +1,16 @@
-# Level 3: cross-encoder reranking
+# Level 3 — Cross-encoder reranking
 
-Level 3 retrieves 20 candidates with BM25/FAISS hybrid retrieval and scores each question–passage pair with `cross-encoder/ms-marco-MiniLM-L-6-v2`. The five highest-scoring passages are sent to the same grounded generation pipeline as Level 2. This changes the ranking of corpus passages; TMDB tools and watchlist confirmation still follow the agent workflow.
+Level 3 extends the Level 2 agent by adding a reranking step to its RAG pipeline. Hybrid search retrieves 20 candidate passages. The `cross-encoder/ms-marco-MiniLM-L-6-v2` model scores each query–passage pair, and the five highest-ranked passages are passed to the answer generator.
 
-## Retrieval comparison
+## Retrieval results
 
-Measured on the same evaluation run with 100-word chunks and the NumPy exact-search fallback.
+| Query set | Recall@5 (hybrid) | Recall@5 (reranked) | MRR@5 (hybrid) | MRR@5 (reranked) | Retrieval latency |
+|---|---:|---:|---:|---:|---:|
+| Original | 1.000 | 1.000 | 1.000 | 0.963 | 47 → 493 ms |
+| Paraphrased | 0.950 | 1.000 | 0.917 | 1.000 | 53 → 540 ms |
 
-| Query set | Recall@5, hybrid → reranked | MRR@5, hybrid → reranked | Mean retrieval time, ms |
-|---|---:|---:|---:|
-| Original | 1.000 → 1.000 | 1.000 → 0.963 | 47 → 493 |
-| Paraphrased | 0.950 → 1.000 | 0.917 → 1.000 | 53 → 540 |
+Reranking helped on paraphrased queries. A relevant result appeared in the top five for every paraphrased query, and the first relevant result ranked first in every case. On original queries, Recall@5 stayed at 1.000 and MRR@5 decreased slightly. Retrieval latency increased roughly tenfold on both query sets.
 
-The largest gain was on paraphrases, where all queries placed a relevant document first in this run. On original queries, recall held while reciprocal rank declined. Reranking added 446–487 ms per query on this machine. The reranker can only reorder the initial candidates, and the metrics credit any passage from a relevant document. End-to-end Level 2 versus Level 3 results belong in the merged evaluation table once it is available.
+## Limitations
+
+The reranker can only reorder the 20 passages returned by hybrid search. If the first stage misses a relevant passage, reranking cannot recover it. These results measure retrieval quality and latency. End-to-end task success for Levels 2 and 3 will be measured with the integrated agent.
