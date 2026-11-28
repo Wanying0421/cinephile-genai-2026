@@ -13,7 +13,8 @@ class ToolRegistryTests(unittest.TestCase):
     def test_schema_names_and_confirmation_boundary(self):
         tools = get_tool_schemas()
         names = {tool["function"]["name"] for tool in tools}
-        self.assertEqual(names, {"search_movies", "get_movie_details", "update_watchlist"})
+        self.assertEqual(names, {"rag_search", "search_movies", "get_movie_details", "discover_movies",
+                                 "get_recommendations", "search_tv", "get_watchlist", "update_watchlist"})
         for tool in tools:
             function = tool["function"]
             parameters = function["parameters"]
@@ -25,7 +26,7 @@ class ToolRegistryTests(unittest.TestCase):
 
     def test_response_shape_and_independent_copies(self):
         response_tools = get_tool_schemas("responses")
-        self.assertEqual(response_tools[0]["name"], "search_movies")
+        self.assertEqual(response_tools[0]["name"], "rag_search")
         self.assertNotIn("function", response_tools[0])
         response_tools[0]["parameters"]["properties"].clear()
         self.assertIn("query", get_tool_schemas()[0]["function"]["parameters"]["properties"])

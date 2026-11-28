@@ -1,5 +1,25 @@
 [
   {
+    "name": "rag_search",
+    "description": "Search the local corpus of movie and TV plot summaries (Wikipedia) and get a grounded answer with [chunk_id] citations. Use it for plots, characters, directors, settings and themes. Returns abstained=true when the corpus does not contain the answer.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "x-effect": "read"
+  },
+  {
     "name": "search_movies",
     "description": "Search TMDB by a movie title or title keywords. Returns up to five matches from page one. This is not genre discovery. Use year=null when no exact release year is requested.",
     "strict": true,
@@ -25,7 +45,8 @@
         "year"
       ],
       "additionalProperties": false
-    }
+    },
+    "x-effect": "read"
   },
   {
     "name": "get_movie_details",
@@ -44,7 +65,128 @@
         "movie_id"
       ],
       "additionalProperties": false
-    }
+    },
+    "x-effect": "read"
+  },
+  {
+    "name": "discover_movies",
+    "description": "Filter TMDB movies by genre, release-year range, minimum rating (0-10) and/or a person (actor or director name). Returns up to ten movies sorted by popularity. Set unused filters to null; give at least one filter. Genres: action, adventure, animation, comedy, crime, documentary, drama, family, fantasy, history, horror, music, mystery, romance, science fiction, thriller, war, western.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "genre": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "year_gte": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1000,
+          "maximum": 9999
+        },
+        "year_lte": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1000,
+          "maximum": 9999
+        },
+        "min_rating": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 10
+        },
+        "person": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "required": [
+        "genre",
+        "year_gte",
+        "year_lte",
+        "min_rating",
+        "person"
+      ],
+      "additionalProperties": false
+    },
+    "x-effect": "read"
+  },
+  {
+    "name": "get_recommendations",
+    "description": "Get up to five TMDB recommendations of movies similar to the movie with this TMDB movie ID.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "movie_id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      },
+      "required": [
+        "movie_id"
+      ],
+      "additionalProperties": false
+    },
+    "x-effect": "read"
+  },
+  {
+    "name": "search_tv",
+    "description": "Search TMDB TV series by title or keywords. Returns up to five shows with first air date and a short overview. Use first_air_year=null when no year is requested.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "first_air_year": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1000,
+          "maximum": 9999
+        }
+      },
+      "required": [
+        "query",
+        "first_air_year"
+      ],
+      "additionalProperties": false
+    },
+    "x-effect": "read"
+  },
+  {
+    "name": "get_watchlist",
+    "description": "Read the current shared watchlist (movie IDs and titles). Read-only.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "x-effect": "read"
   },
   {
     "name": "update_watchlist",
@@ -71,6 +213,7 @@
         "movie_id"
       ],
       "additionalProperties": false
-    }
+    },
+    "x-effect": "write"
   }
 ]
