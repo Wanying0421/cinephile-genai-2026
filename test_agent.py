@@ -7,7 +7,7 @@ def run_handoff_tests():
     print(json.dumps({
         "answer": res1["answer"],
         "stop_reason": res1["stop_reason"],
-        "latency": f"{res1['latency']:.2f}s"
+        "latency": f"{res1['latency_s']:.2f}s"
     }, indent=2))
 
     print("\n=== 2. PENDING CONFIRMATION EXAMPLE (State-Mutating Action) ===")
