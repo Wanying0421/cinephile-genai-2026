@@ -1,5 +1,4 @@
 import argparse
-import inspect
 import json
 import sqlite3
 import tempfile
@@ -189,16 +188,14 @@ def call_agent(query, level=2, state=None, user_decision=None, test_id=None, db_
     if use_real:
         from agent import agent_answer
 
-        sig = inspect.signature(agent_answer)
-        kwargs = {
-            "level": level,
-            "state": state,
-            "user_decision": user_decision,
-            "test_id": test_id,
-            "db_path": db_path,
-        }
-        filtered = {k: v for k, v in kwargs.items() if k in sig.parameters}
-        return agent_answer(query, **filtered)
+        return agent_answer(
+            query,
+            level=level,
+            state=state,
+            user_decision=user_decision,
+            test_id=test_id,
+            db_path=db_path,
+        )
 
     return fake_agent_answer(
         query,
@@ -365,14 +362,14 @@ def get_recall_at_5(level):
     if not cases:
         return 0.0
 
-    rerank_flag = level == 3
-    sig = inspect.signature(Retriever.__init__)
-    if "rerank" in sig.parameters:
-        retriever = Retriever(method="hybrid", rerank=rerank_flag)
-    else:
-        retriever = Retriever(method="hybrid")
-
-    metrics, _ = evaluate(retriever, cases, "original", k=5)
+    retriever = Retriever(method="hybrid")
+    metrics, _ = evaluate(
+        retriever,
+        cases,
+        "original",
+        k=5,
+        rerank=(level == 3),
+    )
     return float(metrics.get("recall@k", 0.0))
 
 
