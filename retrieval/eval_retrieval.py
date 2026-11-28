@@ -46,13 +46,18 @@ def first_relevant_rank(results, gold_doc_ids):
     return None
 
 
-def evaluate(retriever, cases, set_name, k=TOP_K):
+def evaluate(retriever, cases, set_name, k=TOP_K, *, rerank=False):
+    if rerank:
+        from .reranker import CANDIDATE_COUNT, rerank_passages
+
     hits, reciprocal_ranks, context_words, latency = 0, 0.0, 0, 0.0
     details = []
     for case in cases:
         gold = set(case["gold"])
         start = time.perf_counter()
-        results = retriever.retrieve(case["question"], k=k)
+        results = retriever.retrieve(case["question"], k=CANDIDATE_COUNT if rerank else k)
+        if rerank:
+            results = rerank_passages(case["question"], results, k=k)
         latency += time.perf_counter() - start
 
         rank = first_relevant_rank(results, gold)
@@ -64,7 +69,7 @@ def evaluate(retriever, cases, set_name, k=TOP_K):
         details.append({
             "test_set": set_name,
             "chunk_size": retriever.chunk_size,
-            "method": retriever.method,
+            "method": "hybrid+rerank" if rerank else retriever.method,
             "test_id": case["id"],
             "question": case["question"],
             "gold": sorted(gold),
@@ -104,6 +109,16 @@ def main():
                       f"MRR@{TOP_K}={metrics['mrr@k']:.3f}  "
                       f"words={metrics['context_words']:.0f}  "
                       f"latency={metrics['latency_ms']:.0f}ms")
+
+    retriever = Retriever()
+    from .reranker import CANDIDATE_COUNT, rerank_passages
+
+    warmup = retriever.retrieve("warm-up query", k=CANDIDATE_COUNT)
+    rerank_passages("warm-up query", warmup)
+    for set_name, cases in test_sets.items():
+        metrics, details = evaluate(retriever, cases, set_name, rerank=True)
+        rows.append((set_name, retriever.chunk_size, "hybrid+rerank", metrics))
+        all_details.extend(details)
 
     sizes = ", ".join(f"{name}={len(cases)}" for name, cases in test_sets.items())
     lines = [

@@ -165,3 +165,26 @@ not be presented as GPT-6 Luna measurements. Setup: 9 test cases (7 scored), mod
 | Level | Accuracy | Abstention | Tokens / request | Latency |
 |---|---|---|---|---|
 | 0 · LLM alone | 86% (6/7) | 50% (1/2) | 409 | 0.63 s |
+
+## Week 4 ÔÇö Level 3 and Streamlit
+
+Team: SANTIR Nouha, XIONG Wanying and NGWA NGOH Laroche.
+
+| Level | Behaviour |
+|---|---|
+| 0 | Language model baseline |
+| 1 | RAG with hybrid retrieval, citations and abstention |
+| 2 | Agent with RAG, TMDB tools and confirmed watchlist actions |
+| 3 | Level 2 with a cross-encoder reranking 20 candidates and keeping the top five |
+
+Run the interface from the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run app.py
+
+```
+
+Enable Demo mode to try the interface with simulated data.
+
+See [Level 3 results](docs/level3-report.md) and the [video storyboard](docs/video-storyboard.md).
