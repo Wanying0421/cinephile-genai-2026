@@ -35,6 +35,7 @@ def _validate(arguments, schema):
         valid = (
             ("null" in types and value is None)
             or ("integer" in types and type(value) is int)
+            or ("number" in types and type(value) in (int, float) and value == value and abs(value) != float("inf"))
             or ("string" in types and isinstance(value, str))
         )
         if not valid:
@@ -46,14 +47,39 @@ def _validate(arguments, schema):
         if isinstance(value, str):
             if not value.strip() or not rule.get("minLength", 0) <= len(value) <= rule.get("maxLength", float("inf")):
                 return f"Invalid text length or empty value for {key}."
-        if type(value) is int:
+        if type(value) in (int, float):
             if value < rule.get("minimum", -float("inf")) or value > rule.get("maximum", float("inf")):
                 return f"Argument {key} is outside its allowed range."
     return None
 
 
-def execute_tool(name, arguments, *, session_id=None, db_path=None):
-    """Execute a model-facing tool; session and storage path are trusted context.
+def _rag_search(query, rerank=False):
+    """Level 1 RAG as a tool. rerank=True is the Level 3 extension (Member C)."""
+    try:
+        from level1 import rag_answer
+        rerank_applied = False
+        if rerank:
+            try:
+                result = rag_answer(query, rerank=True)
+                rerank_applied = True
+            except TypeError:  # rerank parameter not implemented yet
+                result = rag_answer(query)
+        else:
+            result = rag_answer(query)
+    except Exception as error:  # missing index, model download, API error...
+        return _failure("RAG_ERROR", f"RAG search failed: {type(error).__name__}.")
+    return {"ok": True, "error": None, "data": {
+        "answer": result.get("answer"),
+        "citations": result.get("citations", []),
+        "abstained": result.get("abstained", False),
+        "abstention_reason": result.get("abstention_reason"),
+        "rerank_applied": rerank_applied,
+        "usage": result.get("usage", {}),
+    }}
+
+
+def execute_tool(name, arguments, *, session_id=None, db_path=None, rerank=False):
+    """Execute a model-facing tool; session, storage path and rerank are trusted context.
 
     arguments is a JSON string or decoded dict. Approval and confirmation
     callbacks are deliberately absent from this registry.
@@ -74,8 +100,20 @@ def execute_tool(name, arguments, *, session_id=None, db_path=None):
     if error:
         return _failure("INVALID_ARGUMENT", error)
 
+    if name == "rag_search":
+        return _rag_search(arguments["query"], rerank=rerank)
+    if name == "discover_movies":
+        return tmdb.discover_movies(**arguments)
+    if name == "get_recommendations":
+        return tmdb.get_recommendations(arguments["movie_id"])
+    if name == "search_tv":
+        return tmdb.search_tv(arguments["query"], first_air_year=arguments["first_air_year"])
+    if name == "get_watchlist":
+        return watchlist.list_watchlist(db_path=db_path)
     if name == "search_movies":
         return tmdb.search_movies(arguments["query"], year=arguments["year"])
     if name == "get_movie_details":
         return tmdb.get_movie_details(arguments["movie_id"])
-    return watchlist.update_watchlist(arguments["action"], arguments["movie_id"], session_id=session_id, db_path=db_path)
+    if name == "update_watchlist":
+        return watchlist.update_watchlist(arguments["action"], arguments["movie_id"], session_id=session_id, db_path=db_path)
+    return _failure("UNKNOWN_TOOL", "The requested tool is not available.")

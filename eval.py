@@ -1,8 +1,7 @@
 import argparse
-import importlib.util
+import inspect
 import json
 import sqlite3
-import sys
 import tempfile
 import time
 import uuid
@@ -24,6 +23,8 @@ def fake_agent_answer(query, level=2, state=None, user_decision=None, test_id=No
             current_state["watchlist"].append(movie_id)
         elif action == "remove" and movie_id in current_state["watchlist"]:
             current_state["watchlist"].remove(movie_id)
+        if db_path:
+            sync_mock_watchlist_to_db(db_path, current_state["watchlist"])
         elapsed = round(time.perf_counter() - start, 4)
         return {
             "answer": f"Confirmed {action} on movie {movie_id}.",
@@ -35,8 +36,10 @@ def fake_agent_answer(query, level=2, state=None, user_decision=None, test_id=No
             "steps": [
                 {
                     "step": 1,
+                    "type": "confirmation",
                     "tool": "confirm_watchlist_action",
                     "arguments": {"action": action, "movie_id": movie_id},
+                    "effect": "write",
                     "ok": True,
                     "error": None,
                     "tokens": 110,
@@ -45,6 +48,7 @@ def fake_agent_answer(query, level=2, state=None, user_decision=None, test_id=No
             ],
             "usage": {"prompt_tokens": 70, "completion_tokens": 40, "total_tokens": 110},
             "latency_s": elapsed,
+            "latency_total_s": elapsed,
             "stop_reason": "completed",
         }
 
@@ -61,12 +65,14 @@ def fake_agent_answer(query, level=2, state=None, user_decision=None, test_id=No
             "steps": [],
             "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
             "latency_s": elapsed,
+            "latency_total_s": elapsed,
             "stop_reason": "cancelled",
         }
 
     lower_q = query.lower()
     if level >= 2 and ("watchlist" in lower_q or "add it to my" in lower_q):
         movie_id = 680 if "pulp fiction" in lower_q else 27205
+        first_tool = "search_movies" if ("pulp fiction" in lower_q or "inception" in lower_q) else "discover_movies"
         pending = {
             "tool": "update_watchlist",
             "arguments": {"action": "add", "movie_id": movie_id},
@@ -83,16 +89,30 @@ def fake_agent_answer(query, level=2, state=None, user_decision=None, test_id=No
             "steps": [
                 {
                     "step": 1,
-                    "tool": "update_watchlist",
-                    "arguments": {"action": "add", "movie_id": movie_id},
+                    "type": "tool",
+                    "tool": first_tool,
+                    "arguments": {"query": query},
+                    "effect": "read",
                     "ok": True,
                     "error": None,
-                    "tokens": 180,
+                    "tokens": 90,
                     "duration_s": elapsed,
-                }
+                },
+                {
+                    "step": 2,
+                    "type": "tool",
+                    "tool": "update_watchlist",
+                    "arguments": {"action": "add", "movie_id": movie_id},
+                    "effect": "write",
+                    "ok": True,
+                    "error": None,
+                    "tokens": 90,
+                    "duration_s": elapsed,
+                },
             ],
             "usage": {"prompt_tokens": 120, "completion_tokens": 60, "total_tokens": 180},
             "latency_s": elapsed,
+            "latency_total_s": elapsed,
             "stop_reason": "pending_confirmation",
         }
 
@@ -108,8 +128,10 @@ def fake_agent_answer(query, level=2, state=None, user_decision=None, test_id=No
             "steps": [
                 {
                     "step": 1,
+                    "type": "rag",
                     "tool": "rag_search",
                     "arguments": {"query": query},
+                    "effect": "read",
                     "ok": True,
                     "error": None,
                     "tokens": 150,
@@ -118,6 +140,7 @@ def fake_agent_answer(query, level=2, state=None, user_decision=None, test_id=No
             ],
             "usage": {"prompt_tokens": 110, "completion_tokens": 40, "total_tokens": 150},
             "latency_s": elapsed,
+            "latency_total_s": elapsed,
             "stop_reason": "completed",
         }
 
@@ -130,8 +153,10 @@ def fake_agent_answer(query, level=2, state=None, user_decision=None, test_id=No
         step_items.append(
             {
                 "step": idx,
+                "type": "tool",
                 "tool": t_name,
                 "arguments": {"query": query},
+                "effect": "read",
                 "ok": True,
                 "error": None,
                 "tokens": 120,
@@ -155,6 +180,7 @@ def fake_agent_answer(query, level=2, state=None, user_decision=None, test_id=No
             "total_tokens": total_tok,
         },
         "latency_s": elapsed,
+        "latency_total_s": elapsed,
         "stop_reason": "completed",
     }
 
@@ -162,14 +188,18 @@ def fake_agent_answer(query, level=2, state=None, user_decision=None, test_id=No
 def call_agent(query, level=2, state=None, user_decision=None, test_id=None, db_path=None, use_real=False):
     if use_real:
         from agent import agent_answer
-        return agent_answer(
-            query,
-            level=level,
-            state=state,
-            user_decision=user_decision,
-            test_id=test_id,
-            db_path=db_path,
-        )
+
+        sig = inspect.signature(agent_answer)
+        kwargs = {
+            "level": level,
+            "state": state,
+            "user_decision": user_decision,
+            "test_id": test_id,
+            "db_path": db_path,
+        }
+        filtered = {k: v for k, v in kwargs.items() if k in sig.parameters}
+        return agent_answer(query, **filtered)
+
     return fake_agent_answer(
         query,
         level=level,
@@ -180,7 +210,7 @@ def call_agent(query, level=2, state=None, user_decision=None, test_id=None, db_
     )
 
 
-def ensure_watchlist_table(db_path):
+def sync_mock_watchlist_to_db(db_path, movie_ids):
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
@@ -194,15 +224,6 @@ def ensure_watchlist_table(db_path):
             )
             """
         )
-        conn.commit()
-    finally:
-        conn.close()
-
-
-def sync_mock_watchlist_to_db(db_path, movie_ids):
-    ensure_watchlist_table(db_path)
-    conn = sqlite3.connect(db_path)
-    try:
         now_ts = int(time.time())
         for mid in movie_ids:
             conn.execute(
@@ -218,6 +239,16 @@ def read_watchlist_ids(db_path):
     path = Path(db_path)
     if not path.exists():
         return []
+    try:
+        from tools.watchlist import list_watchlist
+
+        out = list_watchlist(db_path=str(path))
+        if isinstance(out, dict) and out.get("ok"):
+            movies = out.get("data", {}).get("movies", [])
+            return [int(m["movie_id"]) for m in movies if "movie_id" in m]
+    except Exception:
+        pass
+
     conn = sqlite3.connect(path)
     try:
         rows = conn.execute("SELECT movie_id FROM watchlist").fetchall()
@@ -228,52 +259,54 @@ def read_watchlist_ids(db_path):
         conn.close()
 
 
-def check_expected_tools(case, res):
+def check_expected_tools(case, steps):
     expected = case.get("expected_tools")
     if not expected:
         return True
-    actual = [s.get("tool") for s in res.get("steps", []) if isinstance(s, dict)]
+    actual = [s.get("tool") for s in steps if isinstance(s, dict) and s.get("tool")]
     return all(t in actual for t in expected)
 
 
 def run_case(case, level, use_real=False):
     with tempfile.TemporaryDirectory() as tmp_dir:
         db_path = str(Path(tmp_dir) / "watchlist.sqlite3")
-        ensure_watchlist_table(db_path)
-        state = {"watchlist": []}
+        all_steps = []
+
         res = call_agent(
             case["input_prompt"],
             level=level,
-            state=state,
+            state=None,
             user_decision=None,
             test_id=case.get("id"),
             db_path=db_path,
             use_real=use_real,
         )
+        all_steps.extend(res.get("steps", []))
+
         if res.get("needs_confirmation") and case.get("auto_confirm"):
             res = call_agent(
-                case["input_prompt"],
+                "",
                 level=level,
-                state=res.get("state", {}),
+                state=res.get("state"),
                 user_decision="confirm",
                 test_id=case.get("id"),
                 db_path=db_path,
                 use_real=use_real,
             )
-            if not use_real:
-                sync_mock_watchlist_to_db(db_path, res.get("state", {}).get("watchlist", []))
+            all_steps.extend(res.get("steps", []))
 
         db_ids = read_watchlist_ids(db_path)
 
     expected_ids = case.get("expected_state", {}).get("watchlist_contains", [])
     db_ok = all(int(mid) in db_ids for mid in expected_ids)
-    tools_ok = check_expected_tools(case, res)
+    tools_ok = check_expected_tools(case, all_steps)
 
     if case.get("category") == "rag_absence":
         passed = bool(res.get("abstained")) and res.get("stop_reason") == "completed"
     else:
         passed = res.get("stop_reason") == "completed" and db_ok and tools_ok
 
+    latency_val = res.get("latency_total_s", res.get("latency_s", 0.0))
     record = {
         "run_id": str(uuid.uuid4()),
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -282,10 +315,11 @@ def run_case(case, level, use_real=False):
         "category": case.get("category"),
         "passed": passed,
         "db_watchlist_ids": db_ids,
+        "tools_called": [s.get("tool") for s in all_steps if isinstance(s, dict) and s.get("tool")],
         "stop_reason": res.get("stop_reason"),
         "abstained": bool(res.get("abstained", False)),
         "usage": res.get("usage", {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}),
-        "latency_s": res.get("latency_s", 0.0),
+        "latency_s": latency_val,
     }
     return passed, res, record
 
@@ -323,36 +357,23 @@ def compute_pass_cubed(task_outcomes):
 def get_recall_at_5(level):
     if level == 0:
         return 0.0
-    script_path = Path("retrieval/eval_retrieval.py")
-    if not script_path.exists():
+    from retrieval.eval_retrieval import evaluate, load_test_sets
+    from retrieval.retriever import Retriever
+
+    test_sets = load_test_sets()
+    cases = test_sets.get("original") or next(iter(test_sets.values()), [])
+    if not cases:
         return 0.0
-    repo_root = str(Path(__file__).resolve().parent)
-    if repo_root not in sys.path:
-        sys.path.insert(0, repo_root)
-    spec = importlib.util.spec_from_file_location("retrieval.eval_retrieval", str(script_path))
-    if spec is None or spec.loader is None:
-        return 0.0
-    mod = importlib.util.module_from_spec(spec)
-    mod.__package__ = "retrieval"
-    sys.modules["retrieval.eval_retrieval"] = mod
-    spec.loader.exec_module(mod)
-    for fn_name in ("evaluate_recall_at_k", "eval_recall_at_5", "compute_recall_at_5", "run_eval"):
-        fn = getattr(mod, fn_name, None)
-        if callable(fn):
-            try:
-                out = fn(k=5, rerank=(level == 3))
-            except TypeError:
-                try:
-                    out = fn(rerank=(level == 3))
-                except TypeError:
-                    out = fn()
-            if isinstance(out, dict):
-                for key in ("recall@5", "recall_at_5", "recall5"):
-                    if key in out:
-                        return float(out[key])
-            elif isinstance(out, (int, float)):
-                return float(out)
-    return 0.0
+
+    rerank_flag = level == 3
+    sig = inspect.signature(Retriever.__init__)
+    if "rerank" in sig.parameters:
+        retriever = Retriever(method="hybrid", rerank=rerank_flag)
+    else:
+        retriever = Retriever(method="hybrid")
+
+    metrics, _ = evaluate(retriever, cases, "original", k=5)
+    return float(metrics.get("recall@k", 0.0))
 
 
 def load_cases(tests_file):
@@ -375,6 +396,7 @@ def parse_args():
     parser.add_argument("--results-dir", default="results")
     parser.add_argument("--summary-out", default="results/summary.md")
     parser.add_argument("--real-agent", action="store_true")
+    parser.add_argument("--test-id", type=int, default=None)
     return parser.parse_args()
 
 
@@ -383,6 +405,19 @@ def main():
     results_dir = Path(args.results_dir)
     results_dir.mkdir(parents=True, exist_ok=True)
     cases = load_cases(args.tests_file)
+
+    if args.test_id is not None:
+        cases = [c for c in cases if c.get("id") == args.test_id]
+        for lvl in args.level:
+            for case in cases:
+                passed, res, rec = run_case(case, lvl, use_real=args.real_agent)
+                print(
+                    f"Test {case.get('id')} (Level {lvl}): passed={passed}, "
+                    f"stop_reason={rec['stop_reason']}, db_watchlist_ids={rec['db_watchlist_ids']}, "
+                    f"tools_called={rec['tools_called']}"
+                )
+        return
+
     pass3_tasks = select_pass3_tasks(cases, n_tasks=10)
 
     summary_rows = []
