@@ -86,3 +86,26 @@ Setup: 9 test cases (7 scored), model `openai/gpt-oss-120b` via Groq, temperatur
 - Abstention detection only recognises the `[UNCERTAIN]` marker. In test 2, the model
   refused politely ("I can't help with that") without the marker, so it was scored as
   a failure. The true abstention rate is likely higher than reported.
+
+## Week 4 — Level 3 and Streamlit
+
+Team: SANTIR Nouha, XIONG Wanying and NGWA NGOH Laroche.
+
+| Level | Behaviour |
+|---|---|
+| 0 | Language model baseline |
+| 1 | RAG with hybrid retrieval, citations and abstention |
+| 2 | Agent with RAG, TMDB tools and confirmed watchlist actions |
+| 3 | Level 2 with a cross-encoder reranking 20 candidates and keeping the top five |
+
+Run the interface from the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run app.py
+
+```
+
+Enable Demo mode to try the interface with simulated data.
+
+See [Level 3 results](docs/level3-report.md) and the [video storyboard](docs/video-storyboard.md).

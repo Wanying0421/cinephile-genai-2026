@@ -12,7 +12,7 @@ Each result: {chunk_id, doc_id, title, text, score, dense_score, type, year, sou
 import json
 from functools import lru_cache
 
-import faiss
+import warnings
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
@@ -38,7 +38,13 @@ class Retriever:
         with open(INDEX_DIR / f"chunks_{chunk_size}.json", encoding="utf-8") as f:
             self.chunks = json.load(f)
         self.embeddings = np.load(INDEX_DIR / f"embeddings_{chunk_size}.npy")
-        self.index = faiss.read_index(str(INDEX_DIR / f"faiss_{chunk_size}.index"))
+        try:
+            import faiss
+        except ImportError:
+            warnings.warn("FAISS unavailable. Using exact NumPy search.", RuntimeWarning)
+            self.index = None
+        else:
+            self.index = faiss.read_index(str(INDEX_DIR / f"faiss_{chunk_size}.index"))
         self.bm25 = BM25Index(self.chunks) if method == "hybrid" else None
         self.model = get_model()
 
@@ -51,12 +57,17 @@ class Retriever:
         query_vec = self.encode_query(query)
         n = min(CANDIDATES, len(self.chunks))
 
-        # Dense search: FAISS returns (scores, indices), best first
-        dense_scores, dense_ids = self.index.search(query_vec, n)
-        dense_ranking = [int(i) for i in dense_ids[0]]
+        if self.index is None:
+            similarities = self.embeddings @ query_vec[0]
+            dense_ranking = np.argsort(-similarities, kind="stable")[:n].tolist()
+            scores = similarities[dense_ranking].tolist()
+        else:
+            dense_scores, dense_ids = self.index.search(query_vec, n)
+            dense_ranking = dense_ids[0].tolist()
+            scores = dense_scores[0].tolist()
 
         if self.method == "dense":
-            ranked = list(zip(dense_ranking, dense_scores[0].tolist()))[:k]
+            ranked = list(zip(dense_ranking, scores))[:k]
         else:
             bm25_ranking = [i for i, _ in self.bm25.search(query, n)]
             ranked = rrf([dense_ranking, bm25_ranking], k=RRF_K)[:k]

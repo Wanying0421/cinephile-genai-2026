@@ -76,7 +76,7 @@ def _result(
     }
 
 
-def rag_answer(query, *, retrieve_fn=None, min_score=None):
+def rag_answer(query, *, retrieve_fn=None, min_score=None, rerank=False):
     """Return a grounded answer, gating on the top result's dense_score."""
     started_at = perf_counter()
     min_score = _score_threshold(min_score)
@@ -86,7 +86,10 @@ def rag_answer(query, *, retrieve_fn=None, min_score=None):
 
         retrieve_fn = retrieve
 
-    passages = retrieve_fn(query, k=5)
+    if rerank:
+        from retrieval.reranker import CANDIDATE_COUNT, rerank_passages
+
+    passages = retrieve_fn(query, k=CANDIDATE_COUNT if rerank else 5)
     if not passages:
         return _result(started_at, abstention_reason="no_passages")
     top_dense_score = float(passages[0]["dense_score"])
@@ -94,6 +97,9 @@ def rag_answer(query, *, retrieve_fn=None, min_score=None):
         raise ValueError("The top result must have a finite dense_score.")
     if min_score is not None and top_dense_score < min_score:
         return _result(started_at, abstention_reason="below_threshold")
+
+    if rerank:
+        passages = rerank_passages(query, passages, k=5)
 
     sources = {passage["chunk_id"]: passage for passage in passages}
     context = [
