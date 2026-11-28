@@ -10,6 +10,8 @@ Run:  streamlit run app.py
 Every interaction is appended to results/ui_traces.jsonl.
 """
 import json
+from base64 import b64encode
+from pathlib import Path
 import os
 import secrets
 from copy import deepcopy
@@ -48,6 +50,49 @@ LEVELS = {
 }
 
 st.set_page_config(page_title="Cinephile GenAI", page_icon="🎬", layout="wide")
+
+@st.cache_data
+def projector_image():
+    path = Path(__file__).with_name("assets") / "cinephile-projector.jpg"
+    return b64encode(path.read_bytes()).decode("ascii") if path.is_file() else ""
+
+
+def render_banner():
+    image = projector_image()
+    background = (
+        f", url(data:image/jpeg;base64,{image}) center right / cover" if image else ""
+    )
+    st.markdown(
+        f"""
+<style>
+.cinephile-banner {{
+    background: linear-gradient(90deg, #101827 0%, #101827dd 38%, #10182718 100%){background};
+    border: 1px solid #354259;
+    border-radius: 1rem;
+    padding: clamp(1.5rem, 5vw, 4rem);
+    margin-bottom: 1.25rem;
+}}
+.cinephile-banner h1 {{
+    font-family: Georgia, serif;
+    font-size: clamp(2.5rem, 5.5vw, 4.8rem);
+    line-height: 1.05;
+    padding: 0;
+    color: #F6F1E7;
+}}
+.cinephile-banner p {{
+    margin: .65rem 0 0;
+    color: #F6F1E7;
+    font-size: 1.15rem;
+}}
+</style>
+<header class="cinephile-banner">
+    <h1>Cinéphile</h1>
+    <p>Your film &amp; TV assistant</p>
+</header>
+""",
+        unsafe_allow_html=True,
+    )
+
 
 def mock_agent_answer(query, level=2, state=None, user_decision=None, test_id=None):
     """Exercise the UI contract without API calls or writes to SQLite."""
@@ -102,19 +147,22 @@ def show_result(result):
     tokens, latency = st.columns(2)
     tokens.metric("Tokens", result.get("usage", {}).get("total_tokens") or 0)
     latency.metric("Latency", f"{result.get('latency_s', 0):.3f} s")
-    for source in result.get("citations") or []:
-        st.text(str(source))
+    if sources := result.get("citations"):
+        with st.expander(f"Sources ({len(sources)})"):
+            for source in sources:
+                st.text(str(source))
     if result.get("steps"):
-        st.table([
-            {"Step": step.get("step"), "Tool": step.get("tool"),
-             "Arguments": json.dumps(step.get("arguments", {}), ensure_ascii=False),
-             "Tokens": step.get("tokens"), "Duration (s)": step.get("duration_s"),
-             "Error": step.get("error")}
-            for step in result["steps"]
-        ])
+        with st.expander(f"Tool activity · {len(result['steps'])} calls"):
+            st.table([
+                {"Step": step.get("step"), "Tool": step.get("tool"),
+                 "Arguments": json.dumps(step.get("arguments", {}), ensure_ascii=False),
+                 "Tokens": step.get("tokens"), "Duration (s)": step.get("duration_s"),
+                 "Error": step.get("error")}
+                for step in result["steps"]
+            ])
 
 def main():
-    st.title("🎬 Cinephile")
+    render_banner()
     demo = True
     level = st.sidebar.selectbox("Level", [0, 1, 2, 3], index=2,
                                  format_func=lambda n: f"Level {n} · " + (
@@ -151,7 +199,7 @@ def main():
                    f"{pending.get('title') or args.get('movie_id') or 'the proposed movie'}.")
         confirm, cancel = st.columns(2)
         request_key = pending.get("request_id") or len(chat["history"])
-        if confirm.button("✅ Confirm", key=f"confirm-{demo}-{level}-{request_key}"):
+        if confirm.button("✅ Confirm", key=f"confirm-{demo}-{level}-{request_key}", type="primary"):
             submit("", "confirm")
         if cancel.button("❌ Cancel", key=f"cancel-{demo}-{level}-{request_key}"):
             submit("", "cancel")
@@ -164,11 +212,13 @@ def main():
     movies = chat["state"].get("movies", [])
     if movies:
         for movie in movies:
-            st.sidebar.text(f"{movie['title']} · {movie['movie_id']}")
+            with st.sidebar.container(border=True):
+                st.text(f"{movie['title']} · {movie['movie_id']}")
     else:
         st.sidebar.caption("Empty")
 
-if st.sidebar.checkbox("Demo mode (simulated data)", value=False):
+st.sidebar.header("🎬 Cinéphile")
+if st.sidebar.toggle("Demo mode (simulated data)", value=False):
     main()
     st.stop()
 
@@ -417,7 +467,6 @@ def render_turn(turn, is_last):
 # Sidebar
 # ----------------------------------------------------------------------------
 with st.sidebar:
-    st.header("🎬 Cinephile GenAI")
     level_label = st.radio("Level", list(LEVELS.keys()), index=2)
     level = LEVELS[level_label]
     model = getattr(agent, "MODEL", None) or os.getenv("LLM_MODEL", "?")
@@ -434,7 +483,8 @@ with st.sidebar:
             movies = (wl.get("data") or {}).get("movies", []) if wl.get("ok") else []
             if movies:
                 for m in movies:
-                    st.markdown(f"- **{m['title']}** · `{m['movie_id']}`")
+                    with st.container(border=True):
+                        st.text(f"{m['title']} · {m['movie_id']}")
             else:
                 st.caption("Empty." if wl.get("ok") else f"Error: {wl.get('error')}")
         except Exception as e:
@@ -458,9 +508,7 @@ with st.sidebar:
 # ----------------------------------------------------------------------------
 # Main area
 # ----------------------------------------------------------------------------
-st.title("🎬 Cinephile — movie & TV assistant")
-st.caption("Level 0: LLM alone · Level 1: RAG with citations · "
-           "Level 2: agent with TMDB tools and a confirmed watchlist")
+render_banner()
 
 for i, turn in enumerate(ss.history):
     render_turn(turn, is_last=(i == len(ss.history) - 1))
