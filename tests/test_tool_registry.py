@@ -14,7 +14,8 @@ class ToolRegistryTests(unittest.TestCase):
         tools = get_tool_schemas()
         names = {tool["function"]["name"] for tool in tools}
         self.assertEqual(names, {"rag_search", "search_movies", "get_movie_details", "discover_movies",
-                                 "get_recommendations", "search_tv", "get_watchlist", "update_watchlist"})
+                                 "get_recommendations", "search_tv", "get_watchlist", "update_watchlist",
+                                 "recommend_from_watchlist"})
         for tool in tools:
             function = tool["function"]
             parameters = function["parameters"]
