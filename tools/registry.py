@@ -78,6 +78,33 @@ def _rag_search(query, rerank=False):
     }}
 
 
+def _recommend_from_watchlist(db_path):
+    """Merge TMDB recommendations for the 3 most recently saved movies."""
+    saved = watchlist.list_watchlist(db_path=db_path)
+    if not saved["ok"]:
+        return saved
+    movies = saved["data"]["movies"]
+    if not movies:
+        return _failure("EMPTY_WATCHLIST", "The watchlist is empty, add a movie first.")
+    known = {m["movie_id"] for m in movies}
+    seeds = sorted(movies, key=lambda m: m["added_at"], reverse=True)[:3]
+    found, error = {}, None
+    for seed in seeds:
+        result = tmdb.get_recommendations(seed["movie_id"])
+        if not result["ok"]:
+            error = result
+            continue
+        for movie in result["data"]["movies"]:
+            if movie["movie_id"] in known:
+                continue
+            entry = found.setdefault(movie["movie_id"], {**movie, "because_of": []})
+            entry["because_of"].append(seed["title"])
+    if not found and error:
+        return error
+    ranked = sorted(found.values(), key=lambda m: len(m["because_of"]), reverse=True)
+    return {"ok": True, "error": None, "data": {"movies": ranked[:5]}}
+
+
 def execute_tool(name, arguments, *, session_id=None, db_path=None, rerank=False):
     """Execute a model-facing tool; session, storage path and rerank are trusted context.
 
@@ -106,6 +133,8 @@ def execute_tool(name, arguments, *, session_id=None, db_path=None, rerank=False
         return tmdb.discover_movies(**arguments)
     if name == "get_recommendations":
         return tmdb.get_recommendations(arguments["movie_id"])
+    if name == "recommend_from_watchlist":
+        return _recommend_from_watchlist(db_path)
     if name == "search_tv":
         return tmdb.search_tv(arguments["query"], first_air_year=arguments["first_air_year"])
     if name == "get_watchlist":

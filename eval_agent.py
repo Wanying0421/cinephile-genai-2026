@@ -99,7 +99,7 @@ def tool_errors(trace):
     return errors
 
 
-def run_once(task):
+def run_once(task, level=2):
     """Run one task in a fresh sandbox; return a trace record with checks."""
     rec = {"task_id": task["id"], "category": task["category"],
            "source_test_id": task.get("source_test_id"), "calls": [],
@@ -113,7 +113,7 @@ def run_once(task):
         state = None
         try:
             for turn in task["turns"]:
-                r = agent.agent_answer(turn["user"], state=state)
+                r = agent.agent_answer(turn["user"], level=level, state=state)
                 user_requests += 1
                 calls = [("user", turn["user"], copy.deepcopy(r))]
                 state = r["state"]
@@ -121,7 +121,7 @@ def run_once(task):
                     pendings.append(r["pending_action"])
                     decision = turn.get("decision")
                     if decision in ("confirm", "cancel"):
-                        r2 = agent.agent_answer("", state=state, user_decision=decision)
+                        r2 = agent.agent_answer("", level=level, state=state, user_decision=decision)
                         calls.append((decision, "", copy.deepcopy(r2)))
                         state = r2["state"]
                 for kind, text, res in calls:
@@ -203,8 +203,10 @@ def main(argv=None):
     p.add_argument("--path", default="tests/agent_tests.jsonl")
     p.add_argument("--runs", type=int, default=3)
     p.add_argument("--only", nargs="*", help="task ids to run, e.g. L2-01 L2-02")
-    p.add_argument("--out", default="results/level2_traces.jsonl")
+    p.add_argument("--level", type=int, choices=[2, 3], default=2)
+    p.add_argument("--out")
     args = p.parse_args(argv)
+    args.out = args.out or f"results/level{args.level}_traces.jsonl"
 
     if agent.MODEL != REQUIRED_MODEL:
         raise SystemExit(f"LLM_MODEL must be {REQUIRED_MODEL}, got {agent.MODEL}")
@@ -218,7 +220,7 @@ def main(argv=None):
     with open(args.out, "w", encoding="utf-8") as log:
         for task in tasks:
             for k in range(1, args.runs + 1):
-                rec = run_once(task)
+                rec = run_once(task, args.level)
                 rec["run"] = k
                 log.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
                 log.flush()
@@ -230,11 +232,11 @@ def main(argv=None):
                       + (f"  error={rec['error']}" if rec["error"] else ""))
 
     s = summarize(rows, args.runs)
-    summary_path = os.path.join(os.path.dirname(args.out) or ".", "level2_summary.json")
+    summary_path = os.path.join(os.path.dirname(args.out) or ".", f"level{args.level}_summary.json")
     with open(summary_path, "w", encoding="utf-8") as f:
         json.dump(s, f, indent=2, ensure_ascii=False)
 
-    print(f"\n=== Level 2 Evaluation ({s['model']}) ===")
+    print(f"\n=== Level {args.level} Evaluation ({s['model']}) ===")
     print(f"Tasks: {s['tasks']} x {args.runs} runs = {s['total_runs']} runs")
     print(f"Task success (all runs): {s['task_success_rate']:.0%}")
     print(f"pass^{args.runs}: {s[f'pass^{args.runs}']:.0%}")

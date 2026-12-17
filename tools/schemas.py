@@ -80,6 +80,12 @@ FUNCTION_SCHEMAS = [
         },
     },
     {
+        "name": "recommend_from_watchlist",
+        "description": "Recommend up to five movies based on the movies already in the watchlist, excluding those already saved. Read-only.",
+        "strict": True,
+        "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+    },
+    {
         "name": "search_tv",
         "description": "Search TMDB TV series by title or keywords. Returns up to five shows with first air date and a short overview. Use first_air_year=null when no year is requested.",
         "strict": True,
@@ -127,6 +133,7 @@ TOOL_EFFECTS = {
     "discover_movies": "read",
     "get_recommendations": "read",
     "search_tv": "read",
+    "recommend_from_watchlist": "read",
     "get_watchlist": "read",
     "update_watchlist": "write",
 }

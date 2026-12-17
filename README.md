@@ -84,8 +84,10 @@ changing the configuration, then run `python check_llm.py`.
 mkdir -p results
 python eval.py --level 0                    # Level 0 on tests/tests.jsonl
 python eval.py --level 1                    # Level 1 (RAG)
-python eval.py --level 2 --runs 3           # Level 2 agent tasks, pass³
-python eval.py --level 2 --runs 1 --only L2-01 L2-02   # quick check
+python eval.py                              # Levels 0-3 on tests/tests.jsonl
+python eval_agent.py --level 2 --runs 3     # agent tasks, pass³ (use --level 3 too)
+python eval_agent.py --runs 1 --only L2-01 L2-02       # quick check
+python eval.py --mock                       # offline smoke test, simulated, not results
 ```
 
 Levels 0/1 write `results/level{0,1}_results.jsonl`. Level 2 writes one JSONL trace
@@ -110,7 +112,8 @@ application and delete that file (this also deletes pending confirmations).
 
 - **Tools** (`tools/`, JSON schemas in `docs/tool-schemas.json`): `search_movies`,
   `get_movie_details` (TMDB) and `update_watchlist` (SQLite), plus `rag_search`,
-  which reuses the Level 1 pipeline.
+  which reuses the Level 1 pipeline. Also: `discover_movies`, `get_recommendations`,
+  `search_tv`, `get_watchlist` and `recommend_from_watchlist`.
 - **Manual loop** (`agent.py`): model request → proposed tool call → validation →
   execution → tool result → next model response, at most 5 iterations. Unknown tools
   and invalid arguments are rejected before execution; tool outputs are treated as data.
@@ -188,3 +191,7 @@ Run the interface from the repository root:
 Enable Demo mode to try the interface with simulated data.
 
 See [Level 3 results](docs/level3-report.md) and the [video storyboard](docs/video-storyboard.md).
+
+## Note on the committed results
+
+The tables above were measured before the scoring rules changed and before `recommend_from_watchlist` was added. They have not been re-run; the new tool is covered by offline unit tests only.
